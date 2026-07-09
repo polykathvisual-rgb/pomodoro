@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pomodoro</title>
+<style>
+  :root {
+    --bg: #1b1b23;
+    --card: #24242f;
+    --accent: #ff6b6b;
+    --accent-rest: #4dd0a0;
+    --text: #f4f4f8;
+    --muted: #9797a8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    transition: background 0.4s ease;
+  }
+  body.resting { background: #16241f; }
+
+  .card {
+    background: var(--card);
+    border-radius: 24px;
+    padding: 40px 48px;
+    width: 360px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+  }
+
+  h1 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 4px;
+  }
+
+  .mode {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 24px;
+    transition: color 0.4s ease;
+  }
+  body.resting .mode { color: var(--accent-rest); }
+
+  .ring {
+    position: relative;
+    width: 240px;
+    height: 240px;
+    margin: 0 auto 28px;
+  }
+  .ring svg { transform: rotate(-90deg); }
+  .ring circle {
+    fill: none;
+    stroke-width: 10;
+  }
+  .ring .bg { stroke: #34343f; }
+  .ring .fg {
+    stroke: var(--accent);
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1s linear, stroke 0.4s ease;
+  }
+  body.resting .ring .fg { stroke: var(--accent-rest); }
+
+  .time {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 3rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .controls {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    margin-bottom: 20px;
+  }
+  button {
+    border: none;
+    border-radius: 12px;
+    padding: 12px 20px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+  }
+  button:active { transform: scale(0.95); }
+
+  #toggle {
+    background: var(--accent);
+    color: #1b1b23;
+    min-width: 110px;
+  }
+  body.resting #toggle { background: var(--accent-rest); }
+
+  #reset {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid #3a3a48;
+  }
+  #reset:hover { color: var(--text); }
+
+  .sessions {
+    color: var(--muted);
+    font-size: 0.85rem;
+    letter-spacing: 0.02em;
+  }
+  .sessions strong { color: var(--text); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Pomodoro</h1>
+    <div class="mode" id="mode">Enfoque</div>
+
+    <div class="ring">
+      <svg width="240" height="240">
+        <circle class="bg" cx="120" cy="120" r="108"></circle>
+        <circle class="fg" id="ringFg" cx="120" cy="120" r="108"></circle>
+      </svg>
+      <div class="time" id="time">25:00</div>
+    </div>
+
+    <div class="controls">
+      <button id="toggle">Iniciar</button>
+      <button id="reset">Reiniciar</button>
+    </div>
+
+    <div class="sessions">Sesiones completadas: <strong id="sessionCount">0</strong></div>
+  </div>
+
+<script>
+  const WORK_MIN = 25;
+  const REST_MIN = 5;
+
+  const timeEl = document.getElementById('time');
+  const modeEl = document.getElementById('mode');
+  const toggleBtn = document.getElementById('toggle');
+  const resetBtn = document.getElementById('reset');
+  const sessionCountEl = document.getElementById('sessionCount');
+  const ringFg = document.getElementById('ringFg');
+  const body = document.body;
+
+  const RADIUS = 108;
+  const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+  ringFg.style.strokeDasharray = CIRCUMFERENCE;
+
+  let isResting = false;
+  let totalSeconds = WORK_MIN * 60;
+  let remaining = totalSeconds;
+  let running = false;
+  let timerId = null;
+  let sessions = 0;
+
+  function formatTime(s) {
+    const m = Math.floor(s / 60).toString().padStart(2, '0');
+    const sec = (s % 60).toString().padStart(2, '0');
+    return `${m}:${sec}`;
+  }
+
+  function updateDisplay() {
+    timeEl.textContent = formatTime(remaining);
+    const progress = remaining / totalSeconds;
+    ringFg.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
+  }
+
+  function playChime() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const notes = [660, 880];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.25);
+        gain.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + i * 0.25 + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.25 + 0.4);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.25);
+        osc.stop(ctx.currentTime + i * 0.25 + 0.45);
+      });
+    } catch (e) { /* audio unavailable */ }
+  }
+
+  function switchMode() {
+    if (!isResting) {
+      sessions++;
+      sessionCountEl.textContent = sessions;
+    }
+    isResting = !isResting;
+    body.classList.toggle('resting', isResting);
+    modeEl.textContent = isResting ? 'Descanso' : 'Enfoque';
+    totalSeconds = (isResting ? REST_MIN : WORK_MIN) * 60;
+    remaining = totalSeconds;
+    updateDisplay();
+    playChime();
+  }
+
+  function tick() {
+    remaining--;
+    if (remaining < 0) {
+      switchMode();
+      return;
+    }
+    updateDisplay();
+  }
+
+  function start() {
+    if (running) return;
+    running = true;
+    toggleBtn.textContent = 'Pausar';
+    timerId = setInterval(tick, 1000);
+  }
+
+  function pause() {
+    running = false;
+    toggleBtn.textContent = 'Reanudar';
+    clearInterval(timerId);
+  }
+
+  function reset() {
+    pause();
+    isResting = false;
+    body.classList.remove('resting');
+    modeEl.textContent = 'Enfoque';
+    totalSeconds = WORK_MIN * 60;
+    remaining = totalSeconds;
+    toggleBtn.textContent = 'Iniciar';
+    updateDisplay();
+  }
+
+  toggleBtn.addEventListener('click', () => {
+    running ? pause() : start();
+  });
+
+  resetBtn.addEventListener('click', reset);
+
+  updateDisplay();
+</script>
+</body>
+</html>
